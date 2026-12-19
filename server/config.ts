@@ -1,6 +1,6 @@
 // server/config.ts — single source of truth for products, prices and environment.
 export type ProductId = 'varshphal' | 'love' | 'muhurat';
-export type Lang = 'en' | 'hi' | 'bn';
+export type Lang = 'en' | 'hi' | 'bn' | 'hn';
 
 /** Year sold as "Varshphal": from October onward we sell next year. */
 export function forecastYear(now = new Date()): number {
@@ -13,6 +13,14 @@ export const PRODUCTS: Record<ProductId, { id: ProductId; name: string; pricePai
   love: { id: 'love', name: 'Love Compatibility Report (KP + Guna Milan)', pricePaise: 9900 },
   muhurat: { id: 'muhurat', name: 'Personal Shubh Muhurat Finder', pricePaise: 14900 },
 };
+/**
+ * Launch offer: a REAL, time-limited price. Until OFFER_END the launch price (pricePaise) is charged;
+ * from OFFER_END the regular price is charged, enforced here on the server.
+ */
+export const REGULAR_PRICE_PAISE: Record<ProductId, number> = { varshphal: 49500, love: 49500, muhurat: 74500 };
+export const OFFER_END_ISO = (process.env.LAUNCH_OFFER_END ?? '2026-12-25T23:59:59+05:30').trim();
+export const offerActive = (now = new Date()): boolean => now.getTime() <= Date.parse(OFFER_END_ISO);
+export const priceFor = (id: ProductId, now = new Date()): number => (offerActive(now) ? PRODUCTS[id].pricePaise : REGULAR_PRICE_PAISE[id]);
 /** Price for a second, different report bought within 7 days of a paid order (shown openly on the thank-you page). */
 export const ADDON_PRICE_PAISE = 4900;
 

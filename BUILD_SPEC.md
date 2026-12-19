@@ -2534,7 +2534,7 @@ Use these texts. Replace `{…}` from config. Keep the headings.
 
 | Name | Required in production | Example / note |
 |---|---|---|
-| `SITE_URL` | yes | `https://thevedicpulse.com` (no trailing slash) |
+| `SITE_URL` | yes | `https://www.thevedicpulse.in` (no trailing slash) |
 | `RAZORPAY_KEY_ID` | yes | `rzp_live_…` (or `rzp_test_…` for testing) |
 | `RAZORPAY_KEY_SECRET` | yes | from Razorpay Dashboard → API Keys |
 | `RAZORPAY_WEBHOOK_SECRET` | yes | the secret you type when creating the webhook |
@@ -2551,7 +2551,7 @@ Use these texts. Replace `{…}` from config. Keep the headings.
 | `META_PIXEL_ID`, `META_CAPI_TOKEN` | no | Meta Pixel + Conversions API |
 | `META_TEST_EVENT_CODE` | no | only while testing in Events Manager |
 | `META_GRAPH_VERSION` | no | default `v26.0` |
-| `RESEND_API_KEY`, `EMAIL_FROM` | no | e.g. `The Vedic Pulse <reports@thevedicpulse.com>` |
+| `RESEND_API_KEY`, `EMAIL_FROM` | no | e.g. `The Vedic Pulse <reports@thevedicpulse.in>` |
 
 ## 7. ACCEPTANCE CHECKLIST (verify before you finish)
 - [ ] `npm run selftest` prints `ALL ASTRO TESTS PASSED`; `npm run build` succeeds; `npm run dev` serves the site and `/api/health` returns `ok: true`.

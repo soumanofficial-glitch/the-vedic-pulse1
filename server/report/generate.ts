@@ -162,10 +162,12 @@ export async function writeReport(product: ProductId, lang: Lang, name: string, 
   const models = [env('GEMINI_MODEL', 'gemini-3.8-flash'), env('GEMINI_FALLBACK_MODEL', 'gemini-3.5-flash-lite')];
   const sys = systemInstruction(lang), user = userPrompt(product, firstName(name), aiData);
   let last: unknown = null;
+  const started = Date.now();
   for (const model of models) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (Date.now() - started > 150000) throw new Error(`Report writing timed out: ${(last as Error)?.message ?? 'no response'}`);
       try {
-        const res = await ai.models.generateContent({ model, contents: user, config: { systemInstruction: sys, responseMimeType: 'application/json', responseJsonSchema: REPORT_SCHEMA, temperature: 0.7, maxOutputTokens: 24000 } });
+        const res = await ai.models.generateContent({ model, contents: user, config: { abortSignal: AbortSignal.timeout(70000), systemInstruction: sys, responseMimeType: 'application/json', responseJsonSchema: REPORT_SCHEMA, temperature: 0.7, maxOutputTokens: 24000 } });
         return { ai: normalise(product, JSON.parse(res.text ?? '')), model };
       } catch (e) {
         last = e;

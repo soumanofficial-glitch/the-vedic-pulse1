@@ -6,7 +6,7 @@ export interface OrderDoc {
   id: string; product: 'varshphal' | 'love' | 'muhurat'; amountPaise: number; status: OrderStatus;
   razorpayOrderId: string; razorpayPaymentId?: string; accessKeyHash: string; extraKeyHashes?: string[];
   customer: { name: string; email: string; phone: string };
-  language: 'en' | 'hi' | 'bn';
+  language: 'en' | 'hi' | 'bn' | 'hn';
   input: Record<string, unknown>;
   report?: Record<string, unknown>;
   error?: string; attempts?: number;

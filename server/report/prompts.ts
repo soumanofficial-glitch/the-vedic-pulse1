@@ -1,7 +1,7 @@
 // server/report/prompts.ts — Gemini instructions. Gemini only WRITES; every number/date comes from the engine data.
 import type { Lang, ProductId } from '../config.js';
 
-export const LANG_NAME: Record<Lang, string> = { en: 'English', hi: 'Hindi (Devanagari script)', bn: 'Bengali (Bangla script)' };
+export const LANG_NAME: Record<Lang, string> = { en: 'English', hi: 'Hindi (Devanagari script)', bn: 'Bengali (Bangla script)', hn: 'Hinglish: everyday Hindi written in English (Roman) letters, mixed naturally with simple English words, the way Indians text on WhatsApp. Never use Devanagari' };
 
 export const SECTION_PLAN: Record<ProductId, { id: string; title: string; guide: string }[]> = {
   varshphal: [

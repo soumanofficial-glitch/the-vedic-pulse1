@@ -1,7 +1,7 @@
 // server/app.ts — all API routes. Used by server.ts (AI Studio preview / local) and api/index.ts (Vercel).
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { ADDON_PRICE_PAISE, BUSINESS, PRODUCTS, SITE_URL, env, forecastYear, paymentMode, type ProductId } from './config.js';
+import { ADDON_PRICE_PAISE, BUSINESS, OFFER_END_ISO, PRODUCTS, REGULAR_PRICE_PAISE, SITE_URL, env, forecastYear, offerActive, paymentMode, priceFor, type ProductId } from './config.js';
 import { getStore, type OrderDoc } from './db.js';
 import { createRazorpayOrder, fetchOrderPayments, fetchPayment, newAccessKey, newOrderId, refundPayment, safeEqualHex, sha256, verifyCheckoutSignature, verifyWebhookSignature } from './payments.js';
 import { reportEmailHtml, sendEmail, sendMetaPurchase } from './integrations.js';
@@ -24,8 +24,9 @@ const inputSchema = z.discriminatedUnion('product', [
 const orderSchema = z.object({
   input: inputSchema,
   customer: z.object({ name: z.string().trim().min(2).max(60), email: z.string().trim().toLowerCase().email().max(120), phone: z.string().trim().regex(/^(\+?91)?[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number') }),
-  language: z.enum(['en', 'hi', 'bn']),
+  language: z.enum(['en', 'hi', 'bn', 'hn']),
   consent: z.object({ terms: z.literal(true), age18: z.literal(true) }),
+  shownPrice: z.number().int().min(0).max(100000).optional(),
   addonOf: z.object({ orderId: z.string().max(40), k: z.string().max(80) }).nullable().optional(),
   tracking: z.object({ fbp: z.string().max(200).optional(), fbc: z.string().max(300).optional(), utm: z.record(z.string(), z.string().max(200)).optional() }).optional(),
 });
@@ -50,6 +51,10 @@ function keyOk(o: OrderDoc, k: unknown): boolean {
 const baseUrl = (req?: Request): string => (env('SITE_URL') || !req ? SITE_URL : `${req.protocol}://${req.get('host')}`);
 const reportLink = (base: string, id: string, k: string): string => `${base}/report/${encodeURIComponent(id)}?k=${encodeURIComponent(k)}`;
 const timeout = <T>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+
+/** A payment only counts when Razorpay says it is captured, in INR, for exactly the amount we asked for. */
+const payOk = (o: OrderDoc, p: { status?: string; amount?: number; currency?: string }): boolean =>
+  p.status === 'captured' && p.amount === o.amountPaise && (p.currency === undefined || p.currency === 'INR');
 
 async function markPaid(o: OrderDoc, paymentId: string, k?: string, base: string = SITE_URL): Promise<void> {
   const store = await getStore();
@@ -95,12 +100,13 @@ export function createApp(): express.Express {
   app.post('/api/payments/webhook', express.raw({ type: '*/*', limit: '1mb' }), wrap(async (req, res) => {
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {}));
     if (!verifyWebhookSignature(raw, String(req.headers['x-razorpay-signature'] ?? ''))) return res.status(400).json({ ok: false });
-    const evt = JSON.parse(raw.toString('utf8')) as { event?: string; payload?: { payment?: { entity?: { id: string; order_id: string; status: string } } } };
+    const evt = JSON.parse(raw.toString('utf8')) as { event?: string; payload?: { payment?: { entity?: { id: string; order_id: string; status: string; amount: number; currency: string } } } };
     const pay = evt.payload?.payment?.entity;
     if (pay && (evt.event === 'payment.captured' || evt.event === 'order.paid')) {
       const store = await getStore();
       const o = await store.findByRazorpayOrderId(pay.order_id);
-      if (o) await markPaid(o, pay.id);
+      if (o && payOk(o, pay)) await markPaid(o, pay.id);
+      else if (o) console.warn(`[webhook] payment ${pay.id} ignored for order ${o.id}: status=${pay.status} amount=${pay.amount} currency=${pay.currency} expected=${o.amountPaise}`);
     }
     return res.json({ ok: true });
   }));
@@ -110,16 +116,18 @@ export function createApp(): express.Express {
   app.get('/api/health', wrap(async (_req, res) => {
     let mode = 'unknown'; try { mode = paymentMode(); } catch (e) { mode = `error: ${(e as Error).message}`; }
     let db = 'unknown'; try { db = (await getStore()).kind; } catch (e) { db = `error: ${(e as Error).message}`; }
-    res.json({ ok: !mode.startsWith('error') && !db.startsWith('error'), payments: mode, db, gemini: !!env('GEMINI_API_KEY'), email: !!env('RESEND_API_KEY'), capi: !!env('META_CAPI_TOKEN'), time: new Date().toISOString() });
+    const missing = (['SUPPORT_EMAIL', 'SUPPORT_PHONE', 'WHATSAPP_NUMBER', 'GRIEVANCE_OFFICER_NAME', 'BUSINESS_ADDRESS', 'SOURCE_CODE_URL', 'SITE_URL', 'ADMIN_PASSWORD', 'GEMINI_API_KEY', 'RESEND_API_KEY', 'RAZORPAY_WEBHOOK_SECRET'] as const).filter((k) => !env(k));
+    res.json({ ok: !mode.startsWith('error') && !db.startsWith('error'), launchReady: missing.length === 0 && mode === 'live', missingSettings: missing, payments: mode, db, gemini: !!env('GEMINI_API_KEY'), email: !!env('RESEND_API_KEY'), capi: !!env('META_CAPI_TOKEN'), time: new Date().toISOString() });
   }));
 
   app.get('/api/public-config', wrap(async (_req, res) => {
     let mode: string; try { mode = paymentMode(); } catch { mode = 'misconfigured'; }
-    res.set('Cache-Control', 'public, max-age=300');
+    res.set('Cache-Control', 'public, max-age=30');
     res.json({
       brand: BUSINESS.brand, business: BUSINESS, siteUrl: SITE_URL, forecastYear: forecastYear(), paymentMode: mode,
       razorpayKeyId: env('RAZORPAY_KEY_ID'), metaPixelId: env('META_PIXEL_ID'), sourceCodeUrl: env('SOURCE_CODE_URL'),
-      products: Object.fromEntries(Object.values(PRODUCTS).map((p) => [p.id, { name: p.name, price: p.pricePaise / 100 }])), addonPrice: ADDON_PRICE_PAISE / 100,
+      products: Object.fromEntries(Object.values(PRODUCTS).map((p) => [p.id, { name: p.name, price: priceFor(p.id) / 100, regularPrice: REGULAR_PRICE_PAISE[p.id] / 100, launchPrice: p.pricePaise / 100 }])), addonPrice: ADDON_PRICE_PAISE / 100,
+      offer: { active: offerActive(), endsAt: OFFER_END_ISO },
     });
   }));
 
@@ -145,7 +153,8 @@ export function createApp(): express.Express {
     await buildReportData(b.input as ReportInput); // validates the birth data can be calculated before taking money
     const store = await getStore();
     const product = b.input.product as ProductId;
-    let amountPaise = PRODUCTS[product].pricePaise;
+    let amountPaise = priceFor(product);
+    if (!b.addonOf && b.shownPrice !== undefined && b.shownPrice !== amountPaise / 100) return res.status(409).json({ error: 'PRICE_CHANGED', price: amountPaise / 100 });
     let addonOf: string | undefined;
     if (b.addonOf) {
       const prev = await store.getOrder(b.addonOf.orderId);
@@ -199,7 +208,7 @@ export function createApp(): express.Express {
     if (!order || !keyOk(order, req.query.k)) return res.status(404).json({ error: 'Report not found. Please use the link from your email or the "Find my report" page.' });
     if (order.status === 'created' && paymentMode() !== 'demo') {
       const pays = await fetchOrderPayments(order.razorpayOrderId);
-      const ok = pays.find((p) => p.status === 'captured' || p.status === 'authorized');
+      const ok = pays.find((p) => payOk(order as OrderDoc, p));
       if (ok) { await markPaid(order, ok.id, String(req.query.k), baseUrl(req)); order = (await store.getOrder(order.id)) as OrderDoc; }
     }
     if (order.status === 'created') return res.json({ status: 'unpaid', order: publicOrder(order) });
@@ -221,9 +230,9 @@ export function createApp(): express.Express {
     let order = await store.findByPaymentId(pid);
     if (!order) {
       const pay = await fetchPayment(pid);
-      if (pay && (pay.status === 'captured' || pay.status === 'authorized')) {
-        order = await store.findByRazorpayOrderId(pay.order_id);
-        if (order) await markPaid(order, pid);
+      if (pay) {
+        const found = await store.findByRazorpayOrderId(pay.order_id);
+        if (found && payOk(found, pay)) { order = found; await markPaid(found, pid); }
       }
     }
     if (!order || order.customer.email !== email) return res.status(404).json({ error: 'We could not match that payment and email. Please contact support.' });

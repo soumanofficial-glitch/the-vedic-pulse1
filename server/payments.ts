@@ -26,7 +26,9 @@ export async function createRazorpayOrder(amountPaise: number, receipt: string, 
 
 /** Checkout success signature = HMAC_SHA256(order_id + "|" + payment_id, key_secret) */
 export function verifyCheckoutSignature(razorpayOrderId: string, paymentId: string, signature: string): boolean {
-  const expected = createHmac('sha256', env('RAZORPAY_KEY_SECRET')).update(`${razorpayOrderId}|${paymentId}`).digest('hex');
+  const secret = env('RAZORPAY_KEY_SECRET');
+  if (!secret || !signature) return false;
+  const expected = createHmac('sha256', secret).update(`${razorpayOrderId}|${paymentId}`).digest('hex');
   return safeEqualHex(expected, signature);
 }
 /** Webhook signature = HMAC_SHA256(raw request body, webhook_secret) */

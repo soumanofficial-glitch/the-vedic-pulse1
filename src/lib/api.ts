@@ -1,5 +1,5 @@
 // src/lib/api.ts — typed client for the backend. Do not call any other API from the browser.
-export type Lang = 'en' | 'hi' | 'bn';
+export type Lang = 'en' | 'hi' | 'bn' | 'hn';
 export type ProductId = 'varshphal' | 'love' | 'muhurat';
 export type Gender = 'male' | 'female' | 'other';
 export type TimeBucket = 'late_night' | 'early_morning' | 'morning' | 'afternoon' | 'evening' | 'night' | 'unknown';
@@ -18,7 +18,8 @@ export interface PublicConfig {
   brand: string; siteUrl: string; forecastYear: number; paymentMode: 'live' | 'test' | 'demo' | 'misconfigured';
   razorpayKeyId: string; metaPixelId: string; sourceCodeUrl: string; addonPrice: number;
   business: { brand: string; legalName: string; address: string; email: string; phone: string; whatsapp: string; grievanceOfficer: string; gstin: string; city: string };
-  products: Record<ProductId, { name: string; price: number }>;
+  products: Record<ProductId, { name: string; price: number; regularPrice?: number; launchPrice?: number }>;
+  offer?: { active: boolean; endsAt: string };
 }
 export interface PointInfo { lon: number; signIndex: number; sign: string; signVedic: string; signLord: Planet; degInSign: number; dms: string; nakshatraIndex: number; nakshatra: string; pada: number; starLord: Planet; subLord: Planet; subSubLord: Planet }
 export interface ChartSummary {
@@ -72,20 +73,28 @@ export interface OrderResponse {
   checkout: { key: string; order_id: string; amount: number; currency: 'INR'; name: string; description: string; prefill: { name: string; email: string; contact: string }; notes: Record<string, string>; callback_url: string; redirect: true; theme: { color: string } };
 }
 
-export class ApiError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
+export class ApiError extends Error {
+  status: number;
+  data?: Record<string, unknown>;
+  constructor(status: number, message: string, data?: Record<string, unknown>) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try { res = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } }); }
   catch { throw new ApiError(0, 'Network problem. Please check your internet and try again.'); }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, (body as { error?: string }).error ?? 'Something went wrong. Please try again.');
+  if (!res.ok) throw new ApiError(res.status, (body as { error?: string }).error ?? 'Something went wrong. Please try again.', body as Record<string, unknown>);
   return body as T;
 }
 export const api = {
   config: () => call<PublicConfig>('/api/public-config'),
   places: (q: string) => call<{ results: Place[] }>(`/api/places?q=${encodeURIComponent(q)}`),
   preview: (input: ReportInput) => call<{ teaser: Teaser }>('/api/preview', { method: 'POST', body: JSON.stringify({ input }) }),
-  createOrder: (body: { input: ReportInput; customer: { name: string; email: string; phone: string }; language: Lang; consent: { terms: true; age18: true }; addonOf?: { orderId: string; k: string } | null; tracking?: { fbp?: string; fbc?: string; utm?: Record<string, string> } }) =>
+  createOrder: (body: { input: ReportInput; customer: { name: string; email: string; phone: string }; language: Lang; consent: { terms: true; age18: true }; shownPrice?: number; addonOf?: { orderId: string; k: string } | null; tracking?: { fbp?: string; fbc?: string; utm?: Record<string, string> } }) =>
     call<OrderResponse>('/api/orders', { method: 'POST', body: JSON.stringify(body) }),
   demoComplete: (orderId: string, k: string) => call<{ redirect: string }>('/api/payments/demo-complete', { method: 'POST', body: JSON.stringify({ orderId, k }) }),
   report: (id: string, k: string) => call<ReportResponse>(`/api/reports/${encodeURIComponent(id)}?k=${encodeURIComponent(k)}`),
